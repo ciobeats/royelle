@@ -24,6 +24,17 @@ type StatementLine = {
   created_at?: string | null
 }
 
+type AuditFlag = {
+  id: string
+  user_id: string
+  severity: 'high' | 'medium' | 'low'
+  status: string
+  title: string | null
+  description: string | null
+  flag_type?: string | null
+  created_at?: string | null
+}
+
 type PeriodPoint = {
   period: string
   label: string
@@ -391,6 +402,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [lines, setLines] = useState<StatementLine[]>([])
+  const [auditFlags, setAuditFlags] = useState<AuditFlag[]>([])
 
   useEffect(() => {
     let active = true
@@ -449,22 +461,20 @@ export default function DashboardPage() {
         const { data: statementData, error: statementError } =
           await supabase
             .from('statement_lines')
-            .select(
-              `
-                id,
-                user_id,
-                work_title,
-                platform,
-                territory,
-                units,
-                amount_received,
-                royalty_amount,
-                statement_period,
-                start_date,
-                original_filename,
-                created_at
-              `
-            )
+            .select(`
+              id,
+              user_id,
+              work_title,
+              platform,
+              territory,
+              units,
+              amount_received,
+              royalty_amount,
+              statement_period,
+              start_date,
+              original_filename,
+              created_at
+            `)
             .order('start_date', { ascending: true })
 
         if (statementError) {
@@ -474,6 +484,31 @@ export default function DashboardPage() {
         if (!active) return
 
         setLines((statementData ?? []) as StatementLine[])
+
+        const { data: auditData, error: auditError } =
+          await supabase
+            .from('audit_flags')
+            .select(`
+              id,
+              user_id,
+              severity,
+              status,
+              title,
+              description,
+              flag_type,
+              created_at
+            `)
+            .eq('user_id', user.id)
+            .eq('status', 'open')
+            .order('created_at', { ascending: false })
+
+        if (auditError) {
+          throw new Error(auditError.message)
+        }
+
+        if (!active) return
+
+        setAuditFlags((auditData ?? []) as AuditFlag[])
       } catch (error) {
         console.error('Dashboard load error:', error)
 
@@ -620,6 +655,7 @@ export default function DashboardPage() {
         const aTime = a.createdAt
           ? new Date(a.createdAt).getTime()
           : 0
+
         const bTime = b.createdAt
           ? new Date(b.createdAt).getTime()
           : 0
@@ -639,6 +675,15 @@ export default function DashboardPage() {
       recentImports,
     }
   }, [lines])
+
+  const auditSummary = useMemo(() => {
+    return {
+      total: auditFlags.length,
+      high: auditFlags.filter((flag) => flag.severity === 'high').length,
+      medium: auditFlags.filter((flag) => flag.severity === 'medium').length,
+      low: auditFlags.filter((flag) => flag.severity === 'low').length,
+    }
+  }, [auditFlags])
 
   const initials = useMemo(
     () => getInitials(user?.email ?? null),
@@ -891,26 +936,109 @@ export default function DashboardPage() {
 
                 <Panel
                   title="Alerts & audit"
-                  description="Royelle will identify missing metadata and unusual royalty activity."
+                  description="Open royalty issues detected across your imported statements."
                 >
-                  <div className="space-y-3">
-                    <div className="rounded-3xl border border-dashed border-white/10 bg-black/20 px-5 py-5 text-sm text-zinc-400">
-                      No audit flags have been generated yet.
-                    </div>
+                  {auditSummary.total > 0 ? (
+                    <div className="space-y-5">
+                      <div>
+                        <p className="text-4xl font-semibold tracking-tight text-white">
+                          {auditSummary.total}
+                        </p>
 
-                    <div className="rounded-3xl border border-purple-500/15 bg-gradient-to-br from-purple-500/10 to-transparent p-5">
-                      <p className="text-sm font-medium text-white">
-                        Recommended next step
-                      </p>
+                        <p className="mt-1 text-sm text-zinc-400">
+                          {auditSummary.total === 1
+                            ? 'open issue requires attention'
+                            : 'open issues require attention'}
+                        </p>
+                      </div>
 
-                      <p className="mt-2 text-sm leading-6 text-zinc-300">
-                        Build the audit rules next so Royelle can
-                        flag missing ISRCs, zero-payment usage,
-                        negative royalties, and unusual contractual
-                        rate differences.
-                      </p>
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="rounded-2xl border border-red-500/15 bg-red-500/[0.06] p-4">
+                          <p className="text-[10px] uppercase tracking-[0.22em] text-red-300/70">
+                            High
+                          </p>
+                          <p className="mt-2 text-2xl font-semibold text-red-200">
+                            {auditSummary.high}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-yellow-500/15 bg-yellow-500/[0.05] p-4">
+                          <p className="text-[10px] uppercase tracking-[0.22em] text-yellow-300/70">
+                            Medium
+                          </p>
+                          <p className="mt-2 text-2xl font-semibold text-yellow-200">
+                            {auditSummary.medium}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-purple-500/15 bg-purple-500/[0.06] p-4">
+                          <p className="text-[10px] uppercase tracking-[0.22em] text-purple-300/70">
+                            Low
+                          </p>
+                          <p className="mt-2 text-2xl font-semibold text-purple-200">
+                            {auditSummary.low}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-white/[0.06]">
+                        {auditFlags.slice(0, 3).map((flag) => (
+                          <div
+                            key={flag.id}
+                            className="flex items-center justify-between gap-4 py-4"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-white">
+                                {flag.title || 'Royalty issue detected'}
+                              </p>
+
+                              <p className="mt-1 text-xs capitalize text-zinc-500">
+                                {flag.severity} priority
+                              </p>
+                            </div>
+
+                            <span
+                              className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] ${
+                                flag.severity === 'high'
+                                  ? 'bg-red-500/10 text-red-300 ring-1 ring-red-500/20'
+                                  : flag.severity === 'medium'
+                                    ? 'bg-yellow-500/10 text-yellow-300 ring-1 ring-yellow-500/20'
+                                    : 'bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/20'
+                              }`}
+                            >
+                              {flag.severity}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <Link
+                        href="/auditflags"
+                        className="inline-flex w-full items-center justify-center rounded-2xl border border-purple-500/20 bg-purple-500/10 px-5 py-3 text-sm font-medium text-purple-100 transition hover:bg-purple-500/15"
+                      >
+                        View all {auditSummary.total} audit flags →
+                      </Link>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="rounded-3xl border border-white/10 bg-black/20 px-5 py-6">
+                        <p className="text-sm font-medium text-white">
+                          No open issues detected
+                        </p>
+
+                        <p className="mt-2 text-sm leading-6 text-zinc-400">
+                          There are currently no unresolved royalty audit flags.
+                        </p>
+                      </div>
+
+                      <Link
+                        href="/auditflags"
+                        className="inline-flex items-center text-sm font-medium text-purple-300 transition hover:text-purple-200"
+                      >
+                        Open Audit Intelligence →
+                      </Link>
+                    </div>
+                  )}
                 </Panel>
               </div>
             </div>
