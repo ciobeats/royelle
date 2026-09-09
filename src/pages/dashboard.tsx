@@ -723,7 +723,7 @@ export default function DashboardPage() {
                 <SideNavPill href="/works" label="Works" />
                 <SideNavPill href="/statements" label="Statements" />
                 <SideNavPill href="/splits" label="Splits" />
-                <SideNavPill href="/audit/flags" label="Audit Flags" />
+                <SideNavPill href="/auditflags" label="Audit Flags" />
                 <SideNavPill href="/payouts" label="Payouts" />
               </div>
             </div>
