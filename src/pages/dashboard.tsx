@@ -1,4 +1,4 @@
-import Image from 'next/image'
+﻿import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
@@ -767,7 +767,8 @@ export default function DashboardPage() {
                 <SideNavPill href="/dashboard" label="Dashboard" active />
                 <SideNavPill href="/works" label="Works" />
                 <SideNavPill href="/statements" label="Statements" />
-                <SideNavPill href="/splits" label="Splits" />
+                <SideNavPill href="/collaborations" label="Collaborations" />
+<SideNavPill href="/splits" label="Splits" />
                 <SideNavPill href="/auditflags" label="Audit Flags" />
                 <SideNavPill href="/payouts" label="Payouts" />
               </div>
