@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { createClient } from '@/lib/supabase/client'
+import { hasFeature } from '@/lib/feature-permissions'
 
 export default function LoginPage() {
   const supabase = createClient()
@@ -25,25 +26,8 @@ export default function LoginPage() {
       }
 
       try {
-        const { data: subscriptionData, error } = await supabase
-          .from('subscriptions')
-          .select('status')
-          .eq('user_id', session.user.id)
-          .in('status', ['active', 'trialing'])
-          .limit(1)
-
-        if (error) {
-          console.error('Login subscription check error:', error)
-          setCheckingSession(false)
-          return
-        }
-
-        if (subscriptionData && subscriptionData.length > 0) {
-          router.replace('/dashboard')
-          return
-        }
-
-        router.replace('/pricing')
+        const hasAccess = await hasFeature(supabase, 'dashboard')
+        await router.replace(hasAccess ? '/dashboard' : '/pricing')
       } catch (err) {
         console.error('Session check failed:', err)
         setCheckingSession(false)
@@ -83,26 +67,14 @@ export default function LoginPage() {
 
     setLoading(false)
 
-    if (data.user || session?.user) {
-      const userId = data.user?.id || session?.user?.id
-
-      const { data: subscriptionData, error: subscriptionError } = await supabase
-        .from('subscriptions')
-        .select('status')
-        .eq('user_id', userId)
-        .in('status', ['active', 'trialing'])
-        .limit(1)
-
-      if (subscriptionError) {
+    const userId = data.user?.id || session?.user?.id
+    if (userId) {
+      try {
+        const hasAccess = await hasFeature(supabase, 'dashboard')
+        await router.replace(hasAccess ? '/dashboard' : '/pricing')
+      } catch (subscriptionError) {
         console.error('Login subscription lookup error:', subscriptionError)
-        router.replace('/pricing')
-        return
-      }
-
-      if (subscriptionData && subscriptionData.length > 0) {
-        router.replace('/dashboard')
-      } else {
-        router.replace('/pricing')
+        await router.replace('/pricing')
       }
 
       return

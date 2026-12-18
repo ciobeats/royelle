@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import Papa from 'papaparse'
 import { createClient } from '@/lib/supabase/client'
+import { hasFeature } from '@/lib/feature-permissions'
 
 type CsvRow = Record<string, string>
 
@@ -250,14 +251,45 @@ function hasUsableData(row: StatementLineInsert) {
 
 export default function UploadPage() {
   const router = useRouter()
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
 
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [previewCount, setPreviewCount] = useState(0)
 
+  const [canUpload, setCanUpload] = useState(false)
+  const [checkingPlan, setCheckingPlan] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    async function verifyUploadAccess() {
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser()
+        if (!active) return
+        if (error || !user) {
+          await router.replace('/login')
+          return
+        }
+        const allowed = await hasFeature(supabase, 'statementImport')
+        if (!active) return
+        if (!allowed) {
+          await router.replace('/pricing')
+          return
+        }
+        setCanUpload(true)
+      } catch {
+        if (active) setMessage('Could not verify your plan. Please reload and try again.')
+      } finally {
+        if (active) setCheckingPlan(false)
+      }
+    }
+    void verifyUploadAccess()
+    return () => { active = false }
+  }, [router, supabase])
+
   const handleUpload = async () => {
+    if (!canUpload) return
     if (!file) {
       setMessage('Please choose a CSV file first.')
       return
@@ -281,6 +313,19 @@ export default function UploadPage() {
       setMessage(
         'You must be signed in before importing a royalty statement.'
       )
+      setLoading(false)
+      return
+    }
+
+    try {
+      if (!(await hasFeature(supabase, 'statementImport'))) {
+        setMessage('An active Royelle plan is required to import a statement.')
+        setLoading(false)
+        await router.replace('/pricing')
+        return
+      }
+    } catch {
+      setMessage('Could not verify your plan. Please retry before uploading.')
       setLoading(false)
       return
     }
@@ -395,6 +440,14 @@ export default function UploadPage() {
     setFile(null)
     setMessage('')
     setPreviewCount(0)
+  }
+
+  if (!canUpload) {
+    return (
+      <main className="min-h-screen bg-black p-8 text-white">
+        <p>{checkingPlan ? 'Checking import access…' : message || 'An active plan is required.'}</p>
+      </main>
+    )
   }
 
   return (

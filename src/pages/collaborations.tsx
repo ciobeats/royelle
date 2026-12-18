@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { getCurrentPlan, hasFeature, planAllows } from "@/lib/feature-permissions";
 
 type Song = {
   id: string;
@@ -58,6 +59,7 @@ export default function CollaborationsPage() {
   const [modal, setModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [manageEnabled, setManageEnabled] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -74,6 +76,12 @@ export default function CollaborationsPage() {
         return;
       }
 
+      const plan = await getCurrentPlan(supabase);
+      if (!planAllows(plan, "basicCollaboration")) {
+        window.location.href = "/pricing";
+        return;
+      }
+      setManageEnabled(planAllows(plan, "manageCollaboration"));
       setUserId(auth.user.id);
 
       const { data: catalogs, error: catalogError } =
@@ -169,6 +177,7 @@ export default function CollaborationsPage() {
   );
 
   function openInvite(songId = "") {
+    if (!manageEnabled) return;
     setSelectedSong(songId);
     setEmail("");
     setRole("producer");
@@ -182,7 +191,7 @@ export default function CollaborationsPage() {
   ) {
     event.preventDefault();
 
-    if (saving) return;
+    if (saving || !manageEnabled) return;
 
     setError("");
     setMessage("");
@@ -213,6 +222,13 @@ export default function CollaborationsPage() {
     setSaving(true);
 
     try {
+      if (!(await hasFeature(supabase, "manageCollaboration"))) {
+        setManageEnabled(false);
+        setModal(false);
+        setError("Invitations require an active Pro or Teams plan.");
+        return;
+      }
+
       const { error: insertError } = await supabase
         .from("collaboration_invites")
         .insert({
@@ -284,11 +300,18 @@ export default function CollaborationsPage() {
         <button
           className={primary}
           onClick={() => openInvite()}
-          disabled={!songs.length || loading}
+          disabled={!manageEnabled || !songs.length || loading}
         >
           + Invite collaborator
         </button>
       </header>
+
+      {!loading && !manageEnabled && !error && (
+        <p className="mb-6 text-sm text-purple-200">
+          Starter includes basic collaboration tracking.{" "}
+          <Link href="/pricing" className="underline">Pro and Teams unlock invitations.</Link>
+        </p>
+      )}
 
       <div className="flex flex-col gap-8 lg:flex-row">
         <aside className="h-fit w-full rounded-3xl border border-white/10 bg-[#0e0e11] p-4 lg:w-64 lg:shrink-0">
@@ -446,6 +469,7 @@ export default function CollaborationsPage() {
 
                     <button
                       onClick={() => openInvite(song.id)}
+                      disabled={!manageEnabled}
                       className="mt-6 w-full rounded-xl border border-purple-500/30 bg-purple-500/10 py-3 hover:bg-purple-500/20"
                     >
                       + Invite collaborator
@@ -587,7 +611,7 @@ export default function CollaborationsPage() {
         </section>
       </div>
 
-      {modal && (
+      {modal && manageEnabled && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-5 backdrop-blur-sm">
           <div
             role="dialog"

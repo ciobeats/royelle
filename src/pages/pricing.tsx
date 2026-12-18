@@ -2,58 +2,47 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { createClient } from '@/lib/supabase/client'
+import { formatPlanPrice, planPricing, type PlanKey } from '@/lib/plan-pricing'
 
 type Plan = {
-  name: string
-  monthlyPrice: string
-  yearlyPrice: string
   description: string
   features: string[]
   featured?: boolean
-  planKey: 'starter' | 'pro' | 'team'
+  planKey: PlanKey
 }
 
 const plans: Plan[] = [
   {
-    name: 'Starter',
     planKey: 'starter',
-    monthlyPrice: '$19/mo',
-    yearlyPrice: '$190/yr',
     description: 'For solo producers and creators getting their catalog organized.',
     features: [
       'Statement imports',
       'Basic dashboard tracking',
       'Song-level visibility',
-      'Single workspace',
+      'Personal workspace',
     ],
   },
   {
-    name: 'Pro',
     planKey: 'pro',
-    monthlyPrice: '$49/mo',
-    yearlyPrice: '$490/yr',
     description:
       'For active creators managing more songs, collaborators, and payout workflows.',
     features: [
       'Everything in Starter',
       'Collaboration tracking',
-      'Payout workflow tools',
+      'Payout workflows (planned)',
       'Audit monitoring',
     ],
     featured: true,
   },
   {
-    name: 'Team',
     planKey: 'team',
-    monthlyPrice: '$99/mo',
-    yearlyPrice: '$990/yr',
     description:
       'For managers, labels, and teams that need more oversight and coordination.',
     features: [
       'Everything in Pro',
-      'Multi-user workflow',
-      'Advanced reporting',
-      'Priority support',
+      'Shared workspaces (planned)',
+      'Advanced reporting (planned)',
+      'Priority support (planned)',
     ],
   },
 ]
@@ -112,10 +101,10 @@ export default function PricingPage() {
     try {
       const supabase = createClient()
       const {
-        data: { user },
-      } = await supabase.auth.getUser()
+        data: { session },
+      } = await supabase.auth.getSession()
 
-      if (!user) {
+      if (!session?.access_token) {
         router.push('/login')
         return
       }
@@ -124,13 +113,9 @@ export default function PricingPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({
-          plan: planKey,
-          billingCycle: billing,
-          userId: user.id,
-          email: user.email,
-        }),
+        body: JSON.stringify({ plan: planKey, billingCycle: billing }),
       })
 
       const data = await res.json().catch(() => null)
@@ -245,7 +230,7 @@ export default function PricingPage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xl font-semibold text-white">{plan.name}</h2>
+                  <h2 className="text-xl font-semibold text-white">{planPricing[plan.planKey].name}</h2>
                   {plan.featured ? (
                     <span className="rounded-full bg-purple-600/20 px-3 py-1 text-xs font-medium text-purple-200">
                       Most popular
@@ -254,7 +239,7 @@ export default function PricingPage() {
                 </div>
 
                 <p className="mt-4 text-4xl font-semibold text-white">
-                  {billing === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice}
+                  {formatPlanPrice(plan.planKey, billing)}
                 </p>
                 <p className="mt-3 text-sm text-zinc-400">{plan.description}</p>
 
@@ -273,7 +258,7 @@ export default function PricingPage() {
                       : 'border border-zinc-700 text-white hover:bg-zinc-900'
                   } disabled:cursor-not-allowed disabled:opacity-50`}
                 >
-                  {loadingPlan === plan.planKey ? 'Starting checkout...' : `Choose ${plan.name}`}
+                  {loadingPlan === plan.planKey ? 'Starting checkout...' : `Choose ${planPricing[plan.planKey].name}`}
                 </button>
               </div>
             ))}
@@ -306,7 +291,7 @@ export default function PricingPage() {
                 <div>Feature</div>
                 <div>Starter</div>
                 <div>Pro</div>
-                <div>Team</div>
+                <div>{planPricing.team.name}</div>
               </div>
 
               <CompareRow
@@ -330,8 +315,8 @@ export default function PricingPage() {
               <CompareRow
                 label="Payout workflows"
                 starter="—"
-                pro="Included"
-                team="Included"
+                pro="Planned"
+                team="Planned"
               />
               <CompareRow
                 label="Audit monitoring"
@@ -340,16 +325,16 @@ export default function PricingPage() {
                 team="Included"
               />
               <CompareRow
-                label="Multi-user access"
+                label="Shared workspaces"
                 starter="—"
                 pro="—"
-                team="Included"
+                team="Planned"
               />
               <CompareRow
                 label="Priority support"
                 starter="—"
                 pro="—"
-                team="Included"
+                team="Planned"
               />
             </div>
           </div>

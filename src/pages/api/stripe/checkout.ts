@@ -1,9 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import Stripe from 'stripe'
+import { createClient } from '@supabase/supabase-js'
+import { planPricing } from '../../../lib/plan-pricing'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
   apiVersion: "2026-03-25.dahlia",
 });
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string,
+  { auth: { persistSession: false, autoRefreshToken: false } }
+)
 
 const PRICE_MAP: Record<string, { monthly?: string; yearly?: string }> = {
   starter: {
@@ -26,15 +34,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { plan, billingCycle, userId, email } = req.body as {
-      plan?: 'starter' | 'pro' | 'team'
-      billingCycle?: 'monthly' | 'yearly'
-      userId?: string
-      email?: string
+    const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+    if (!token) {
+      return res.status(401).json({ error: 'Sign in to start checkout.' })
     }
 
-    if (!plan || !billingCycle || !userId || !email) {
-      return res.status(400).json({ error: 'Missing required checkout fields.' })
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+    if (authError || !user?.email) {
+      return res.status(401).json({ error: 'Sign in to start checkout.' })
+    }
+
+    const { plan, billingCycle } = (req.body ?? {}) as {
+      plan?: unknown
+      billingCycle?: unknown
+    }
+    if (
+      (plan !== 'starter' && plan !== 'pro' && plan !== 'team') ||
+      (billingCycle !== 'monthly' && billingCycle !== 'yearly')
+    ) {
+      return res.status(400).json({ error: 'Invalid plan or billing cycle.' })
     }
 
     const priceId = PRICE_MAP[plan]?.[billingCycle]
@@ -43,18 +61,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Invalid pricing configuration.' })
     }
 
+    // Do not open a Checkout Session that might charge a different price
+    // or billing interval than the page advertised.
+    const price = await stripe.prices.retrieve(priceId)
+    if (
+      !price.active || price.currency !== 'usd' ||
+      price.unit_amount !== planPricing[plan][billingCycle] ||
+      price.recurring?.interval !== (billingCycle === 'monthly' ? 'month' : 'year') ||
+      price.recurring.interval_count !== 1
+    ) {
+      console.error('Stripe price does not match the advertised plan')
+      return res.status(503).json({ error: 'That plan price is being verified. Please try again later.' })
+    }
+
     const protocol = process.env.NODE_ENV === 'production' ? 'https' : 'http'
     const host = req.headers.host
     const origin = `${protocol}://${host}`
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
-      customer_email: email,
-      client_reference_id: userId,
-      metadata: {
-        userId,
-        plan,
-        billingCycle,
+      customer_email: user.email,
+      client_reference_id: user.id,
+      metadata: { royelle_user_id: user.id, plan, billingCycle },
+      subscription_data: {
+        metadata: { royelle_user_id: user.id, plan, billingCycle },
       },
       line_items: [
         {
