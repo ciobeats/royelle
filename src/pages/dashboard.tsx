@@ -1,8 +1,9 @@
-import Image from 'next/image'
+﻿import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { createClient } from '@/lib/supabase/client'
+import { getCurrentPlan, planAllows } from '@/lib/feature-permissions'
 
 type UserState = {
   id: string
@@ -403,6 +404,7 @@ export default function DashboardPage() {
   const [dashboardError, setDashboardError] = useState('')
   const [lines, setLines] = useState<StatementLine[]>([])
   const [auditFlags, setAuditFlags] = useState<AuditFlag[]>([])
+  const [auditEnabled, setAuditEnabled] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -429,33 +431,21 @@ export default function DashboardPage() {
           email: user.email ?? null,
         })
 
-        const ownerEmail = 'mitchellmauricio@yahoo.com'
-        const isOwner = user.email === ownerEmail
-
-        if (!isOwner) {
-          const { data: subscriptionData, error: subscriptionError } =
-            await supabase
-              .from('subscriptions')
-              .select('status, current_period_end')
-              .eq('user_id', user.id)
-              .in('status', ['active', 'trialing'])
-              .order('created_at', { ascending: false })
-              .limit(1)
-
-          if (subscriptionError) {
-            console.error(
-              'Subscription check error:',
-              subscriptionError
-            )
-
+        let canAudit = false
+        try {
+          const plan = await getCurrentPlan(supabase)
+          if (!active) return
+          if (!planAllows(plan, 'dashboard')) {
             await router.replace('/pricing')
             return
           }
-
-          if (!subscriptionData?.length) {
-            await router.replace('/pricing')
-            return
-          }
+          canAudit = planAllows(plan, 'auditMonitoring')
+          setAuditEnabled(canAudit)
+          if (!canAudit) setAuditFlags([])
+        } catch (subscriptionError) {
+          console.error('Subscription check error:', subscriptionError)
+          await router.replace('/pricing')
+          return
         }
 
         const { data: statementData, error: statementError } =
@@ -484,6 +474,7 @@ export default function DashboardPage() {
         if (!active) return
 
         setLines((statementData ?? []) as StatementLine[])
+        if (!canAudit) return
 
         const { data: auditData, error: auditError } =
           await supabase
@@ -766,10 +757,11 @@ export default function DashboardPage() {
               <div className="space-y-3">
                 <SideNavPill href="/dashboard" label="Dashboard" active />
                 <SideNavPill href="/works" label="Works" />
-                <SideNavPill href="/statements" label="Statements" />
+                <SideNavPill href="/upload" label="Statements" />
+                <SideNavPill href="/collaborations" label="Collaborations" />
                 <SideNavPill href="/splits" label="Splits" />
-                <SideNavPill href="/auditflags" label="Audit Flags" />
-                <SideNavPill href="/payouts" label="Payouts" />
+                {auditEnabled && <SideNavPill href="/auditflags" label="Audit Flags" />}
+                {auditEnabled && <SideNavPill href="/payouts" label="Payouts" />}
               </div>
             </div>
           </aside>
@@ -934,6 +926,7 @@ export default function DashboardPage() {
                   )}
                 </Panel>
 
+                {auditEnabled ? (
                 <Panel
                   title="Alerts & audit"
                   description="Open royalty issues detected across your imported statements."
@@ -1040,6 +1033,13 @@ export default function DashboardPage() {
                     </div>
                   )}
                 </Panel>
+                ) : (
+                  <Panel title="Audit monitoring" description="Available on Pro and Teams.">
+                    <Link href="/pricing" className="text-sm font-medium text-purple-300">
+                      Compare plans →
+                    </Link>
+                  </Panel>
+                )}
               </div>
             </div>
           </section>

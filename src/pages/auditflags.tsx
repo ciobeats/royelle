@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/router'
 import { createClient } from '@/lib/supabase/client'
+import { hasFeature } from '@/lib/feature-permissions'
 
 type Severity = 'high' | 'medium' | 'low'
 type FlagStatus = 'open' | 'resolved' | 'dismissed'
@@ -211,6 +212,7 @@ export default function AuditFlagsPage() {
   const [runningAudit, setRunningAudit] = useState(false)
   const [message, setMessage] = useState('')
   const [filter, setFilter] = useState<FilterType>('all')
+  const [allowed, setAllowed] = useState(false)
 
   const loadData = async () => {
     setLoading(true)
@@ -224,6 +226,14 @@ export default function AuditFlagsPage() {
 
       if (userError || !user) {
         await router.replace('/login')
+        return
+      }
+
+      if (!(await hasFeature(supabase, 'auditMonitoring'))) {
+        setAllowed(false)
+        setFlags([])
+        setStatementLines([])
+        await router.replace('/pricing')
         return
       }
 
@@ -270,6 +280,7 @@ export default function AuditFlagsPage() {
         throw new Error(flagsError.message)
       }
 
+      setAllowed(true)
       setStatementLines((linesData ?? []) as StatementLine[])
       setFlags((flagsData ?? []) as AuditFlag[])
     } catch (error) {
@@ -299,6 +310,14 @@ export default function AuditFlagsPage() {
 
       if (userError || !user) {
         await router.replace('/login')
+        return
+      }
+
+      if (!(await hasFeature(supabase, 'auditMonitoring'))) {
+        setAllowed(false)
+        setFlags([])
+        setStatementLines([])
+        await router.replace('/pricing')
         return
       }
 
@@ -376,17 +395,27 @@ export default function AuditFlagsPage() {
     status: 'resolved' | 'dismissed'
   ) => {
     try {
-      const { error } = await supabase
+      if (!(await hasFeature(supabase, 'auditMonitoring'))) {
+        setAllowed(false)
+        await router.replace('/pricing')
+        return
+      }
+
+      const { data: updatedFlag, error } = await supabase
         .from('audit_flags')
         .update({
           status,
           resolved_at: new Date().toISOString(),
         })
         .eq('id', flagId)
+        .select('id')
+        .maybeSingle()
 
       if (error) {
         throw new Error(error.message)
       }
+
+      if (!updatedFlag) throw new Error('Audit flag is no longer available to update.')
 
       setFlags((current) =>
         current.map((flag) =>
@@ -437,6 +466,15 @@ export default function AuditFlagsPage() {
         <div className="flex min-h-screen items-center justify-center">
           <p className="text-zinc-400">Loading audit intelligence...</p>
         </div>
+      </main>
+    )
+  }
+
+  if (!allowed) {
+    return (
+      <main className="min-h-screen bg-[#050507] p-8 text-white">
+        <p>{message || 'Audit monitoring is available on Pro and Teams.'}</p>
+        <Link href="/pricing" className="text-purple-300">Compare plans</Link>
       </main>
     )
   }

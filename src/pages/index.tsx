@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { formatPlanPrice, planPricing } from '@/lib/plan-pricing'
 
 function SectionTitle({
   eyebrow,
@@ -316,37 +317,37 @@ export default function HomePage() {
 
           <div className="mt-10 grid gap-5 lg:grid-cols-3">
             <PriceCard
-              name="Starter"
-              price="$19/mo"
+              name={planPricing.starter.name}
+              price={formatPlanPrice('starter', 'monthly')}
               description="For solo producers and creators getting their catalog organized."
               items={[
                 'Statement imports',
                 'Basic dashboard tracking',
                 'Song-level visibility',
-                'Single workspace',
+                'Personal workspace',
               ]}
             />
             <PriceCard
-              name="Pro"
-              price="$49/mo"
+              name={planPricing.pro.name}
+              price={formatPlanPrice('pro', 'monthly')}
               description="For active creators managing more songs, collaborators, and payout workflows."
               items={[
                 'Everything in Starter',
                 'Collaboration tracking',
-                'Payout workflow tools',
+                'Payout workflows (planned)',
                 'Audit monitoring',
               ]}
               featured
             />
             <PriceCard
-              name="Team"
-              price="$99/mo"
+              name={planPricing.team.name}
+              price={formatPlanPrice('team', 'monthly')}
               description="For managers, labels, and teams that need more oversight and coordination."
               items={[
                 'Everything in Pro',
-                'Multi-user workflow',
-                'Advanced reporting',
-                'Priority support',
+                'Shared workspaces (planned)',
+                'Advanced reporting (planned)',
+                'Priority support (planned)',
               ]}
             />
           </div>
